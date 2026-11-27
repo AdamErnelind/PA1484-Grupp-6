@@ -5,7 +5,7 @@ import network
 import requests
 import lvgl as lv
 
-from board_lvgl import start_board 
+from board_lvgl import start_board
 from debug_log import log
 from secrets import WIFI_SSID, WIFI_PASSWORD, TRAFIKLAB_KEY
 
@@ -14,18 +14,77 @@ WHITE = lv.color_hex(0xFFFFFF)
 
 TRANSPORT_TYPES = ["All", "Bus", "Train", "Ferry"]
 STOPS = ["Karlskrona Resecentrum", "Karlskrona Pottholmen", "Karlskrona Campus"]
-API = "https://realtime-api.trafiklab.se/v1" 
+API = "https://realtime-api.trafiklab.se/v1"
+STOP_IDS = {
+    "Karlskrona Resecentrum": "740000230",
+    "Karlskrona Pottholmen": None,  # Lägger till ID här när vi hittat det
+    "Karlskrona Campus": "740032188"
+}
 
-def hämta_avgångar(stop_namn):
-    pass
+
+def hamta_avgangar(stop_namn, transport_filter="All"):
+    area_id = STOP_IDS.get(stop_namn)
+    if not area_id:
+        return [("--:--", "-", "Saknar hållplats-ID", "-")]
+
+    url = f"{API}/departures/{area_id}?key={TRAFIKLAB_KEY}"
+    r = None
+    try:
+        r = requests.get(url)
+        if r.status_code != 200:
+            log("API status: %d" % r.status_code)
+            return [("--:--", "-", "HTTP %d" % r.status_code, "-")]
+
+        data = r.json()
+        rader = []
+        for dep in data.get("departures", []):
+            route = dep.get("route") or {}
+            mode = str(route.get("transport_mode") or "")
+
+            if transport_filter != "All" and transport_filter.upper() not in mode.upper():
+                continue
+
+            line = str(route.get("designation") or route.get("name") or "-")
+
+            dest_obj = dep.get("destination")
+            if isinstance(dest_obj, dict) and dest_obj.get("name"):
+                dest = str(dest_obj["name"])
+            else:
+                dest = str(route.get("direction") or "-")
+
+            raw_time = str(dep.get("realtime") or dep.get("scheduled") or "")
+            tid = raw_time[11:16] if len(raw_time) >= 16 else "--:--"
+
+            if dep.get("canceled"):
+                status = "Inställd"
+            elif dep.get("is_realtime"):
+                delay_sec = dep.get("delay") or 0
+                delay_min = int(round(delay_sec / 60))
+                status = f"+{delay_min} min" if delay_min > 0 else "Realtid"
+            else:
+                status = "Tidtabell"
+
+            rader.append((tid, line, dest, status))
+
+        return rader[:10] if rader else [("--:--", "-", "Inga avgångar", "-")]
+    except Exception as e:
+        log("API error: %r" % (e,))
+        return [("--:--", "-", "Nätverksfel", "-")]
+    finally:
+        if r is not None:
+            try:
+                r.close()
+            except Exception:
+                pass
+
 
 class Application:
     def __init__(self):
         self.display, self.touch, self.handler = start_board()
-        
+
         # Ladda sparade inställningar när enheten startar
         self.settings = self.load_settings()
-        
+
         self.create_ui()
         self.connect_wifi()
         self.show_departures()
@@ -83,7 +142,7 @@ class Application:
         self.title_label.set_style_text_font(lv.font_montserrat_28, 0)
         self.title_label.set_style_text_color(BLACK, 0)
         self.title_label.align(lv.ALIGN.TOP_MID, 0, 40)
-        
+
         self.version_label = lv.label(self.tile1)
         self.version_label.set_text("Version: 3.0.0")
         self.version_label.set_style_text_color(BLACK, 0)
@@ -133,11 +192,11 @@ class Application:
         self.stop_hint.align(lv.ALIGN.TOP_MID, 0, 100)
 
         self.stop_dropdown = lv.dropdown(self.tile3)
-        self.stop_dropdown.set_options("\n".join(STOPS)) # Ändrad från den tidigare listkomprehensionen som kraschade
+        self.stop_dropdown.set_options("\n".join(STOPS))
         self.stop_dropdown.set_width(400)
         self.stop_dropdown.align(lv.ALIGN.TOP_MID, 0, 130)
         self.stop_dropdown.set_selected(self.settings.get("stop_index", 0))
-        self.stop_dropdown.add_event_cb(self.on_stop_selected, lv.EVENT.VALUE_CHANGED, None)
+        self.stop_dropdown.add_event_cb(self.on_filter_changed, lv.EVENT.VALUE_CHANGED, None)
 
         # Välj Transportmedel
         self.transport_hint = lv.label(self.tile3)
@@ -150,6 +209,7 @@ class Application:
         self.transport_dropdown.set_width(400)
         self.transport_dropdown.align(lv.ALIGN.TOP_MID, 0, 210)
         self.transport_dropdown.set_selected(self.settings.get("transport_index", 0))
+        self.transport_dropdown.add_event_cb(self.on_filter_changed, lv.EVENT.VALUE_CHANGED, None)
 
         # Spara inställningar
         self.save_btn = lv.btn(self.tile3)
@@ -165,25 +225,25 @@ class Application:
         self.reset_label = lv.label(self.reset_btn)
         self.reset_label.set_text("Reset Default")
 
-    def on_stop_selected(self, _event):
-        'Funktion, Körs när man väljer en annan hållplats'
+    def on_filter_changed(self, _event):
+        'Funktion, Körs när man väljer en annan hållplats eller transportmedel'
         self.show_departures()
 
     def show_departures(self):
-        'Funktion, Visar avgångarna för vald hållplats i tabellen'
-        index = self.stop_dropdown.get_selected()
-        stop_namn = STOPS[index]
+        stop_index = self.stop_dropdown.get_selected()
+        transport_index = self.transport_dropdown.get_selected()
+        stop_namn = STOPS[stop_index]
+        transport_filter = TRANSPORT_TYPES[transport_index]
+
         self.stop_label.set_text(stop_namn)
-        
-        # En platshållare tills din faktiska API-hämtning läggs in
-        avgangar = [("--:--", "-", "Ingen data", "-")]
+        avgangar = hamta_avgangar(stop_namn, transport_filter)
 
         self.table.set_row_count(len(avgangar) + 1)
         for kolumn, text in enumerate(("Time", "Line", "Destination", "Status")):
             self.table.set_cell_value(0, kolumn, text)
         for rad, avgang in enumerate(avgangar, 1):
             for kolumn, text in enumerate(avgang):
-                self.table.set_cell_value(rad, kolumn, text)
+                self.table.set_cell_value(rad, kolumn, str(text))
 
     @staticmethod
     def connect_wifi():
@@ -199,13 +259,9 @@ class Application:
         log("Wi-Fi connected" if station.isconnected()
             else "Wi-Fi could not connect (timeout)")
 
+
 try:
     app = Application()
 except Exception as error:
     log("FATAL: %r" % (error,))
     sys.print_exception(error)
-
-# Denna API-request lämnas orörd från din originalkod
-r = requests.get("https://realtime-api.trafiklab.se/v1/stops/list?key=88c347806f764951ba7df2c95a79735b")
-if r.status_code == 200:
-    r.json()["stations"]
