@@ -98,8 +98,6 @@ class Application:
         self.members_label.set_text("Medlemmar:\nAdam\nOlle\nOliver\nPetter\nFritz")
         self.members_label.set_style_text_color(BLACK, 0)
         self.members_label.align(lv.ALIGN.CENTER, 0, 25)
-        
-        self.tile3 = self.tileview.add_tile(0, 1, lv.DIR.TOP)
 
     def create_departure_screen(self):
         'Funktion, skapar departure screen'
