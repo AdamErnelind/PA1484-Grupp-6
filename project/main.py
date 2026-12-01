@@ -13,7 +13,7 @@ BLACK = lv.color_hex(0x000000)
 WHITE = lv.color_hex(0xFFFFFF)
 
 TRANSPORT_TYPES = ["All", "Bus", "Train", "Ferry"]
-STOPS = ["Karlskrona Resecentrum", "Karlskrona Pottholmen", "Karlskrona Campus"]
+STOPS = ["Karlskrona Resecentrum", "Lokstallarna", "Karlskrona Campus", "Lyckeby Centrum", "Amiralen"]
 API = "https://realtime-api.trafiklab.se/v1"
 STOP_IDS = {
     "Karlskrona Resecentrum": "740000230",
