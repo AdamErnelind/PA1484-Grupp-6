@@ -17,8 +17,10 @@ STOPS = ["Karlskrona Resecentrum", "Karlskrona Pottholmen", "Karlskrona Campus"]
 API = "https://realtime-api.trafiklab.se/v1"
 STOP_IDS = {
     "Karlskrona Resecentrum": "740000230",
-    "Karlskrona Pottholmen": None,  # Lägger till ID här när vi hittat det
-    "Karlskrona Campus": "740032188"
+    "Lokstallarna": "740037242",  # Testa 740052048 eller 740074998 om denna inte ger avgångar
+    "Karlskrona Campus": "740032188",
+    "Lyckeby Centrum": "740000663",
+    "Amiralen": "740031800",
 }
 
 
