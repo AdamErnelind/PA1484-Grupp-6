@@ -21,6 +21,7 @@ STOP_IDS = {
     "Karlskrona Campus": "740032188"
 }
 
+
 def hamta_avgangar(stop_namn, transport_filter="All"):
     area_id = STOP_IDS.get(stop_namn) 
     if area_id is None:
