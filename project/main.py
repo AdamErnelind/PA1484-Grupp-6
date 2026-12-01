@@ -21,61 +21,65 @@ STOP_IDS = {
     "Karlskrona Campus": "740032188"
 }
 
-
 def hamta_avgangar(stop_namn, transport_filter="All"):
-    area_id = STOP_IDS.get(stop_namn)
-    if not area_id:
-        return [("--:--", "-", "Saknar hållplats-ID", "-")]
+    area_id = STOP_IDS.get(stop_namn) 
+    if area_id is None:
+        return [("", "", "Ingen information att visa", "")]
+    
+    """Bygger upp url """
+    bas_adress = API + "/departures/" + str(area_id)
+    nyckel_del = "?key=" + TRAFIKLAB_KEY
+    url = bas_adress + nyckel_del
 
-    url = f"{API}/departures/{area_id}?key={TRAFIKLAB_KEY}"
-    r = None
-    try:
-        r = requests.get(url)
-        if r.status_code != 200:
-            log("API status: %d" % r.status_code)
-            return [("--:--", "-", "HTTP %d" % r.status_code, "-")]
+    """Hämtar data från trafiklab """
 
-        data = r.json()
-        rader = []
-        for dep in data.get("departures", []):
-            route = dep.get("route") or {}
-            mode = str(route.get("transport_mode") or "")
+    r = requests.get(url)
+    data = r.json()
+    r.close()
 
-            if transport_filter != "All" and transport_filter.upper() not in mode.upper():
+    rader = [] 
+    
+    for dep in data.get("departures", []): #For loopen går igenom info om avgångarna 
+        route = dep.get("route") or {}
+        mode = route.get("transport_mode") or ""
+
+        if transport_filter != "All":  #Tar bort alla avgångar som inte använder det valda transprot medel 
+            if transport_filter.upper() not in str(mode).upper():
                 continue
 
-            line = str(route.get("designation") or route.get("name") or "-")
+        line = route.get("designation") or route.get("name") or "-"
 
-            dest_obj = dep.get("destination")
-            if isinstance(dest_obj, dict) and dest_obj.get("name"):
-                dest = str(dest_obj["name"])
+        """ Hämtar destinationen """
+
+        dest = ""
+        dest_info = dep.get("destination") 
+        if type(dest_info) is dict:
+            dest = dest_info.get("name") or ""
+        if dest == "":
+            dest = route.get("direction") or "-"
+
+        tid_text = dep.get("realtime") or dep.get("scheduled") or ""
+        if len(str(tid_text)) >= 16:
+            tid = str(tid_text)[11:16]
+        else:
+            tid = "--:--"
+        """ Visar status för avångarna """
+        status = "Tidtabell"
+        if dep.get("canceled"):
+            status = "Inställd"
+        elif dep.get("is_realtime"):
+            forsening_sek = dep.get("delay") or 0
+            forsening_min = round(forsening_sek / 60)
+            if forsening_min > 0:
+                status = "+" + str(forsening_min) + " min"
+                
             else:
-                dest = str(route.get("direction") or "-")
+                status = "I tid"
 
-            raw_time = str(dep.get("realtime") or dep.get("scheduled") or "")
-            tid = raw_time[11:16] if len(raw_time) >= 16 else "--:--"
+        rad = (str(tid), str(line), str(dest), str(status)) #Lägger till en färdig rad i listan med tid, linje, destination och status 
+        rader.append(rad)
 
-            if dep.get("canceled"):
-                status = "Inställd"
-            elif dep.get("is_realtime"):
-                delay_sec = dep.get("delay") or 0
-                delay_min = int(round(delay_sec / 60))
-                status = f"+{delay_min} min" if delay_min > 0 else "Realtid"
-            else:
-                status = "Tidtabell"
-
-            rader.append((tid, line, dest, status))
-
-        return rader[:10] if rader else [("--:--", "-", "Inga avgångar", "-")]
-    except Exception as e:
-        log("API error: %r" % (e,))
-        return [("--:--", "-", "Nätverksfel", "-")]
-    finally:
-        if r is not None:
-            try:
-                r.close()
-            except Exception:
-                pass
+    return rader[:10] #Felhantering så att progamet inte ska hämta för många avgångar och krascha
 
 
 class Application:
@@ -212,14 +216,14 @@ class Application:
         self.transport_dropdown.add_event_cb(self.on_filter_changed, lv.EVENT.VALUE_CHANGED, None)
 
         # Spara inställningar
-        self.save_btn = lv.btn(self.tile3)
+        self.save_btn = lv.button(self.tile3)
         self.save_btn.align(lv.ALIGN.TOP_MID, -80, 280)
         self.save_btn.add_event_cb(self.save_settings, lv.EVENT.CLICKED, None)
         self.save_label = lv.label(self.save_btn)
         self.save_label.set_text("Save Default")
 
         # Återställa inställningar
-        self.reset_btn = lv.btn(self.tile3)
+        self.reset_btn = lv.button(self.tile3)
         self.reset_btn.align(lv.ALIGN.TOP_MID, 80, 280)
         self.reset_btn.add_event_cb(self.reset_settings, lv.EVENT.CLICKED, None)
         self.reset_label = lv.label(self.reset_btn)
